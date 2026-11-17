@@ -1,6 +1,6 @@
 interface:
   display_name: "抖音热点转公众号"
-  short_description: "从四账号选题、证据核验到短文双封面与移动端质检，完成本地交付"
-  default_prompt: "使用 $douyin-wechat-editor 为指定账号优先找当日抖音素材，完成400–500字短文、两张说明拼图和双封面，只交付本地HTML与双封面。"
+  short_description: "从四账号选题、来源核验到真实GIF、说明拼图、短文双封面和本地质检"
+  default_prompt: "使用 $douyin-wechat-editor 为指定账号找合格抖音素材，按账号制作400–500可见字符短文、真实GIF或说明拼图和双封面，完成本地文章包。"
 policy:
   allow_implicit_invocation: true

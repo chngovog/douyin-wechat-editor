@@ -43,6 +43,7 @@ class PipelineTests(unittest.TestCase):
         for key in ('word_count_policy', 'visual_policy', 'delivery_policy', 'editorial_policy'):
             j.pop(key, None)
         j['visual_plan'].pop('collage_frame_policy', None)
+        j['visual_plan'].pop('title_art_policy', None)
         j['preview'] = 'deliver/mobile_preview.png'
         j['qa'].update(maximum_cjk=550, require_mobile_preview=True,
                        recommended_minimum_visible_units=3, recommended_maximum_visible_units=4)

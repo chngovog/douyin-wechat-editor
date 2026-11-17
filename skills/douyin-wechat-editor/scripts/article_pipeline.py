@@ -12,7 +12,9 @@ import sys
 from pathlib import Path
 from typing import Any
 from integrity import inside, sha256, fingerprint, content_checks, final_checks, check_source
-from policies import WORD_POLICY, VISUAL_POLICY, FRAME_POLICY, DELIVERY_POLICY, EDITORIAL_POLICY, count_report, count_errors
+from policies import (WORD_POLICY, VISUAL_POLICY, VISUAL_POLICIES, GIF_POLICIES, FRAME_POLICY, TITLE_ART_POLICY,
+                      DELIVERY_POLICY, EDITORIAL_POLICY, count_report, count_errors,
+                      visual_policy_for_account)
 
 
 ACCOUNTS = {"digital", "basketball", "dream", "entertainment"}
@@ -43,6 +45,7 @@ def cmd_init(args: argparse.Namespace) -> None:
         raise ArticleError(f"未知账号: {args.account}")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{1,119}", args.slug):
         raise ArticleError("slug必须为2-120位字母数字/下划线/连字符，不能包含路径")
+    visual_policy = visual_policy_for_account(args.account, getattr(args, 'visual_policy', None))
     target = Path(args.project_root).resolve() / args.slug
     if target.exists():
         raise ArticleError(f"任务目录已存在: {target}")
@@ -51,14 +54,14 @@ def cmd_init(args: argparse.Namespace) -> None:
     job = {
         "schema_version": 8,
         "word_count_policy": WORD_POLICY,
-        "visual_policy": VISUAL_POLICY,
+        "visual_policy": visual_policy,
         "delivery_policy": DELIVERY_POLICY,
         "editorial_policy": EDITORIAL_POLICY,
         "editorial_records": {"content_value": "analysis/content-value-review.md", "voice": "analysis/voice-review.md"},
         "source_dedup": {"checked_at": "", "scope": "", "video_id": "", "canonical_url": "", "event_summary": "", "matched_jobs": [], "decision": "pending", "reason": ""},
         "account": args.account,
         "slug": args.slug,
-        "source": {"type": "video", "path": "", "creator": "", "claim": "", "page_url": "", "published_at": "", "event_date": "", "checked_at": "", "rights_status": "research-only; permission unconfirmed"},
+        "source": {"type": "video", "path": "", "creator": "", "claim": "", "video_id": "", "page_url": "", "published_at": "", "event_date": "", "checked_at": "", "rights_status": "research-only; permission unconfirmed"},
         "identity": {},
         "research": {"mode": "supplied", "tabs": [], "candidates": [], "mute_checked": False, "freshness_checked_at": "", "selected_reason": ""},
         "workflow": {"stage": "initialized", "next_action": "Bind the source video and verify evidence", "timings": []},
@@ -133,6 +136,11 @@ def cmd_init(args: argparse.Namespace) -> None:
             "review": {}
         }
     }
+    job['visual_plan']['title_art_policy'] = TITLE_ART_POLICY
+    if visual_policy in GIF_POLICIES:
+        job['gif_manifests'] = []
+        job['visual_plan'].update(preferred_structure='1 source-video-gif + 1 annotated collage',
+                                  collage_units=1, gif_units=1, gif_selection_reason='', gif_review={})
     write_job(target / "article-job.json", job)
     print(f"新任务: {target}")
 
@@ -161,7 +169,7 @@ def render_block(root: Path, block: dict[str, Any], embed_images=True) -> str:
             raise ArticleError(f"配图不存在: {image}")
         visual = html.escape(str(block.get("visual", "direct-video-frame")), quote=True)
         attrs = [f'data-visual="{visual}"']
-        for src, dest in (("source_timestamp", "data-source-timestamp"), ("frame_count", "data-frame-count"), ("collage_manifest", "data-collage-manifest"), ("imagegen_purpose", "data-imagegen-purpose"), ("source_references", "data-source-references")):
+        for src, dest in (("source_timestamp", "data-source-timestamp"), ("frame_count", "data-frame-count"), ("collage_manifest", "data-collage-manifest"), ("gif_manifest", "data-gif-manifest"), ("imagegen_purpose", "data-imagegen-purpose"), ("source_references", "data-source-references")):
             value = block.get(src)
             if value not in (None, ""):
                 attrs.append(f'{dest}="{html.escape(str(value), quote=True)}"')
@@ -482,6 +490,8 @@ def cmd_status(args: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser=argparse.ArgumentParser(description="微信公众号文章统一生成器"); sub=parser.add_subparsers(dest="command",required=True)
     p=sub.add_parser("init"); p.add_argument("--project-root",required=True); p.add_argument("--slug",required=True); p.add_argument("--account",required=True); p.add_argument("--title",default=""); p.add_argument("--graphic-title",default=""); p.set_defaults(func=cmd_init)
+    p.add_argument('--visual-policy', choices=VISUAL_POLICIES, default=None,
+                   help='Default: digital/entertainment use one GIF plus one collage; other accounts keep static defaults')
     for name,func in (("render",cmd_render),("count",cmd_count),("check-layout",cmd_check_layout),("preview",cmd_preview),("validate",cmd_validate),("status",cmd_status)):
         p=sub.add_parser(name); p.add_argument("job"); p.set_defaults(func=func)
     return parser

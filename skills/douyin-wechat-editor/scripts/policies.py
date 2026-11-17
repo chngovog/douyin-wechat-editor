@@ -6,9 +6,26 @@ import re
 
 WORD_POLICY = 'wechat-visible-text-400-500-2026-10-13'
 VISUAL_POLICY = 'two-annotated-collages-2026-10-11'
+BASKETBALL_GIF_POLICY = 'basketball-gif-and-collage-2026-11-15'
+SOURCE_GIF_POLICY = 'source-gif-and-collage-2026-11-16'
+GIF_POLICIES = {BASKETBALL_GIF_POLICY, SOURCE_GIF_POLICY}
+VISUAL_POLICIES = (VISUAL_POLICY, BASKETBALL_GIF_POLICY, SOURCE_GIF_POLICY)
 FRAME_POLICY = 'compact-2-4-2026-10-12'
+TITLE_ART_POLICY = 'imagegen-title-art-2026-10-22'
 DELIVERY_POLICY = 'article-and-two-covers-2026-10-12'
 EDITORIAL_POLICY = 'substantive-value-and-voice-2026-10-12'
+
+
+def visual_policy_for_account(account, requested=None):
+    policy = requested if requested is not None else (
+        SOURCE_GIF_POLICY if account in {'digital', 'entertainment'} else VISUAL_POLICY)
+    if policy not in VISUAL_POLICIES:
+        raise ValueError(f'unsupported visual policy: {policy}')
+    if policy == BASKETBALL_GIF_POLICY and account != 'basketball':
+        raise ValueError('legacy basketball GIF policy is limited to basketball')
+    if policy == SOURCE_GIF_POLICY and account not in {'basketball', 'digital', 'entertainment'}:
+        raise ValueError('source GIF policy is limited to basketball, digital and entertainment')
+    return policy
 
 
 class VisibleText(HTMLParser):

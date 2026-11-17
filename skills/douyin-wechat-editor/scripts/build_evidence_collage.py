@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 from PIL import Image, ImageDraw, ImageFont
 from integrity import check_frame, check_source, inside, read_json, sha256, write_json
-from policies import VISUAL_POLICY, FRAME_POLICY
+from policies import VISUAL_POLICIES, FRAME_POLICY, TITLE_ART_POLICY
 
 
 def wrap(draw, text, font, width):
@@ -29,12 +29,14 @@ def build(job_path: Path, spec: dict, font_path: str, width=960):
         raise ValueError('; '.join(errors))
     rows = spec.get('frames', [])
     compact = job.get('visual_plan', {}).get('collage_frame_policy') == FRAME_POLICY
-    annotated = job.get('visual_policy') == VISUAL_POLICY
+    annotated = job.get('visual_policy') in VISUAL_POLICIES
     lo, hi = (2, 4) if compact else (4, 6)
     if not lo <= len(rows) <= hi:
         raise ValueError(f'select {lo}-{hi} distinct evidence nodes')
     if not spec.get('title') or not spec.get('claim'):
         raise ValueError('collage title and distinct claim required')
+    if job.get('visual_plan', {}).get('title_art_policy') == TITLE_ART_POLICY and not spec.get('imagegen_title_art'):
+        raise ValueError('new title art policy requires provided ImageGen artwork before building')
     if not 750 <= width <= 2400:
         raise ValueError('width must be 750-2400 pixels')
     title_font = ImageFont.truetype(font_path, round(width * .047))
@@ -43,6 +45,28 @@ def build(job_path: Path, spec: dict, font_path: str, width=960):
     canvas = Image.new('RGB', (width, 10), '#0c141b'); draw = ImageDraw.Draw(canvas)
     header = wrap(draw, spec['title'], title_font, inner)
     height = pad * 2 + len(header) * round(width * .06)
+    title_art = None
+    art_record = None
+    if 'imagegen_title_art' in spec:
+        art = spec['imagegen_title_art']
+        if (not isinstance(art, dict) or art.get('mode') != 'built-in'
+                or art.get('exact_text') != spec['title'] or not str(art.get('prompt', '')).strip()):
+            raise ValueError('imagegen_title_art needs built-in mode, exact title text and actual prompt')
+        art_path = inside(root, art.get('path', ''))
+        with Image.open(art_path) as raw:
+            if getattr(raw, 'n_frames', 1) != 1 or max(raw.size) > 4096 or art_path.stat().st_size > 3 * 1024 * 1024:
+                raise ValueError('title artwork must be a static raster within local 4096px/3MiB budget')
+            title_art = raw.convert('RGBA')
+        scale = min(inner / title_art.width, 1)
+        title_art = title_art.resize((max(1, round(title_art.width * scale)),
+                                     max(1, round(title_art.height * scale))), Image.Resampling.LANCZOS)
+        if title_art.height > round(width * .35):
+            raise ValueError('title artwork is too tall for the outside title band')
+        left = (width - title_art.width) // 2
+        art_record = {**art, 'path': art_path.relative_to(root).as_posix(), 'sha256': sha256(art_path),
+            'placement': 'top outside source frames',
+            'output_rect': [left, pad, left + title_art.width, pad + title_art.height]}
+        height = pad * 2 + title_art.height
     tiles = []; sources = []; hashes = set(); annotations = []; operations = []
     for index, row in enumerate(rows, 1):
         if not row.get('label') or not row.get('timestamp'):
@@ -93,8 +117,14 @@ def build(job_path: Path, spec: dict, font_path: str, width=960):
     if compact and max(width, height) > 4096:
         raise ValueError('exceeds local 4096px budget; select fewer useful frames, do not shrink evidence to illegibility')
     canvas = Image.new('RGB', (width, height), '#0c141b'); draw = ImageDraw.Draw(canvas); y = pad
-    for line in header:
-        draw.text((pad, y), line, font=title_font, fill='#f7f9fa'); y += round(width * .06)
+    if title_art is not None:
+        canvas.paste(title_art, (art_record['output_rect'][0], y), title_art)
+        y += title_art.height
+        operations.insert(0, {'operation': 'place-provided-title-art', 'source': art_record['path'],
+                              'sha256': art_record['sha256'], 'output_rect': art_record['output_rect']})
+    else:
+        for line in header:
+            draw.text((pad, y), line, font=title_font, fill='#f7f9fa'); y += round(width * .06)
     y += pad
     for image, lines, caption_h, zoom in tiles:
         canvas.paste(image, (pad, y)); y += image.height
@@ -117,6 +147,9 @@ def build(job_path: Path, spec: dict, font_path: str, width=960):
     data = dict(kind='video-evidence-collage', layout='single-column-original-ratio',
         title=spec['title'], claim=spec['claim'], source_sha256=job['source']['sha256'],
         frame_count=len(rows), sources=sources, output=spec['output'], output_sha256=sha256(output))
+    data['title_rendering'] = 'provided-imagegen-art' if art_record else 'local-font'
+    if art_record:
+        data['imagegen_title_art'] = art_record
     if annotated:
         data['public_annotations'] = {'title': spec['title'], 'items': annotations}
     data['edits'] = operations

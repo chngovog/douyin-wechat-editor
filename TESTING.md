@@ -1,5 +1,17 @@
 # 验证记录
 
+## 2026-11-17：1.2.0
+
+- Skill Creator `quick_validate.py`（UTF-8模式）与 `git diff --check` 通过；本地Markdown链接、提交文件类型和私人路径/凭据特征检查通过。
+- Windows、Python 3.12.10、Pillow 12.2.0、PyYAML 6.0.3、Node 24.16.0、Playwright 1.62.1、ffmpeg 8.1.2环境，设置ARTICLE_FONT、BROWSER_EXE、RUN_BROWSER_TEST=1、RUN_FFMPEG_TEST=1后，完整Python测试 **72项全部通过、0跳过**。运行时包装另实际执行11项Node测试。
+- GIF测试真实运行ffmpeg：连续区间、原速、减色/抖动、全部帧解码、真实动画、来源ID/URL/哈希、越界/截断/篡改、任务路径限制与覆盖保护。文章集成覆盖三个适用账号、数码/娱乐默认、旧篮球兼容、梦幻拒绝、两处不同解释任务、HTML完整GIF字节、目视哈希和构建指纹。
+- 静图测试使用临时合成字图，验证提供字图的实际排入、manifest/哈希、路径限制与新init艺术字门槛；不把测试字图声明为真实ImageGen输出。无标记旧任务保留本地字体兼容。
+- 实际执行无头375px布局检查及运行时恢复测试，保留无手机PNG、坏图/溢出失败和有界资源等待。浏览器依赖仅按环境配置或已安装运行时发现，不包含作者的私人依赖路径。
+- 独立临时目录使用检查按文档跑通初始化、bind/frame及GIF create/validate，产出2秒、24个不同帧的合成动画，来源身份与哈希匹配。检查结束清理临时目录，不污染文章历史。
+- 本次未执行抖音实网选题、ASR服务、付费ImageGen生成、微信后台粘贴/播放或发表。测试通过不代表真实内容质量、平台计数、转载授权、微信播放、推荐或流量已验证。
+
+复现命令：安装README依赖，配置上述字体和无头浏览器环境变量，运行 `python -X utf8 -m unittest discover -s tests -v`。默认未开启外部依赖开关时会跳过相关用例，应分别报告实际PASS与SKIP；Node运行时也可单独执行 `node --test tests/test_preview_runtime.js`。
+
 ## 2026-10-12：1.1.0
 
 - Skill Creator quick_validate通过；git diff --check通过。

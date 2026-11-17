@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import base64
+from html.parser import HTMLParser
 from pathlib import Path
-from policies import VISUAL_POLICY, FRAME_POLICY, DELIVERY_POLICY, EDITORIAL_POLICY
+from policies import (VISUAL_POLICY, VISUAL_POLICIES, GIF_POLICIES, FRAME_POLICY, TITLE_ART_POLICY,
+                      DELIVERY_POLICY, EDITORIAL_POLICY, visual_policy_for_account)
 
 
 def sha256(path: Path) -> str:
@@ -98,11 +101,18 @@ def fingerprint(job: dict, root: Path) -> str:
             files.add(block['src'])
             if block.get('collage_manifest'):
                 files.add(block['collage_manifest'])
+            if block.get('gif_manifest'):
+                files.add(block['gif_manifest'])
     files.update(job.get('cover', {}).get('outputs', {}).values())
     files.update(job.get('collage_manifests', []))
+    files.update(job.get('gif_manifests', []))
+    for name in job.get('collage_manifests', []):
+        art = read_json(inside(root, name)).get('imagegen_title_art', {})
+        if art.get('path'):
+            files.add(art['path'])
     if job.get('editorial_policy') == EDITORIAL_POLICY:
         files.update(job.get('editorial_records', {}).values())
-    if job.get('visual_policy') == VISUAL_POLICY:
+    if job.get('visual_policy') in VISUAL_POLICIES:
         files.add(job.get('visual_plan', {}).get('annotation_review', 'analysis/visual-review.md'))
     hashes = {name: sha256(inside(root, name)) for name in sorted(files)}
     encoded = json.dumps({'job': stable, 'assets': hashes}, ensure_ascii=False,
@@ -200,7 +210,14 @@ def content_checks(job: dict, root: Path) -> list[str]:
     blocks = job.get('blocks', [])
     figures = [b for b in blocks if b.get('type') == 'figure']
     visual_plan = job.get('visual_plan', {})
-    annotated = job.get('visual_policy') == VISUAL_POLICY
+    policy = job.get('visual_policy')
+    if policy:
+        try:
+            visual_policy_for_account(job.get('account'), policy)
+        except ValueError as exc:
+            errors.append(str(exc))
+    mixed = policy in GIF_POLICIES
+    annotated = policy in VISUAL_POLICIES
     compact = visual_plan.get('collage_frame_policy') == FRAME_POLICY
     if visual_plan.get('planned_visible_units') != len(figures):
         errors.append('visual plan count differs from actual figures')
@@ -208,8 +225,13 @@ def content_checks(job: dict, root: Path) -> list[str]:
         errors.append('body requires 2-4 visible figure units')
     n_direct = sum(b.get('visual') == 'direct-video-frame' for b in figures)
     n_collage = sum(b.get('visual') == 'video-evidence-collage' for b in figures)
+    n_gif = sum(b.get('visual') == 'source-video-gif' for b in figures)
     exception = job.get('single_frame_exception', '')
-    if annotated and (len(figures) != 2 or n_collage != 2):
+    if mixed and (len(figures) != 2 or n_collage != 1 or n_gif != 1):
+        errors.append('GIF visual policy requires exactly one source GIF and one annotated collage')
+    if mixed and not str(visual_plan.get('gif_selection_reason', '')).strip():
+        errors.append('GIF selection reason required')
+    if annotated and not mixed and (len(figures) != 2 or n_collage != 2):
         errors.append('new visual policy requires exactly two annotated collages')
     if not annotated and not (n_direct == 1 and n_collage == 2 and len(figures) == 3) and not visual_plan.get('structure_exception_reason'):
         errors.append('non-default visual structure requires reason')
@@ -220,15 +242,23 @@ def content_checks(job: dict, root: Path) -> list[str]:
     all_frame_hashes = set()
     collage_claims = set()
     if annotated:
-        actual_manifests = [b.get('collage_manifest') for b in figures]
-        if set(actual_manifests) != set(job.get('collage_manifests', [])) or len(set(actual_manifests)) != 2:
-            errors.append('two distinct registered collage manifests required')
+        actual_manifests = [b.get('collage_manifest') for b in figures if b.get('visual') == 'video-evidence-collage']
+        expected_count = 1 if mixed else 2
+        registered = job.get('collage_manifests', [])
+        if (set(actual_manifests) != set(registered) or len(set(actual_manifests)) != expected_count
+                or len(registered) != expected_count or None in actual_manifests):
+            errors.append(f'{expected_count} distinct registered collage manifests required')
         try:
             note = inside(root, visual_plan.get('annotation_review', ''))
             if len(note.read_text(encoding='utf-8').strip()) < 40:
                 errors.append('actual 375px visual review required')
         except (OSError, ValueError) as exc:
             errors.append(f'visual review missing: {exc}')
+    actual_gifs = [b.get('gif_manifest') for b in figures if b.get('visual') == 'source-video-gif']
+    registered_gifs = job.get('gif_manifests', [])
+    if (set(actual_gifs) != set(registered_gifs) or len(registered_gifs) != len(actual_gifs)
+            or None in actual_gifs or (mixed and len(set(actual_gifs)) != 1)):
+        errors.append('exactly matching registered GIF manifest required')
     for block in blocks:
         if block.get('type') != 'figure':
             if block.get('type') in ('paragraph', 'lead') and block.get('text', '').strip():
@@ -263,6 +293,8 @@ def content_checks(job: dict, root: Path) -> list[str]:
                     from PIL import Image
                     asset = inside(root, block['src'])
                     with Image.open(asset) as image:
+                        if getattr(image, 'n_frames', 1) != 1:
+                            errors.append('static collage cannot be an animated image')
                         if max(image.size) > 4096 or asset.stat().st_size > 3 * 1024 * 1024:
                             errors.append('collage exceeds local 4096px/3MiB export budget')
                 if annotated:
@@ -283,10 +315,37 @@ def content_checks(job: dict, root: Path) -> list[str]:
                             or not all(item.get(k) for k in ('text', 'evidence_ref', 'placement'))
                             or item.get('basis') not in ('frame', 'speaker', 'editorial', 'external')):
                             errors.append('in-image annotation record incomplete')
+                if visual_plan.get('title_art_policy') == TITLE_ART_POLICY and not manifest.get('imagegen_title_art'):
+                    errors.append('new title art policy requires provided ImageGen artwork for every static collage')
+                errors.extend(check_title_art(manifest, root))
                 for row in rows:
                     check_frame(job, root, row['path'], row['timestamp'])
                     if sha256(inside(root, row['path'])) != row.get('sha256') or not row.get('label'):
                         errors.append('collage source/label mismatch')
+            elif visual == 'source-video-gif':
+                if not mixed:
+                    errors.append('source GIF requires an explicit supported GIF visual policy')
+                if previous_collage:
+                    errors.append('GIF and collage need an explanatory paragraph between them')
+                previous_collage = True
+                from basketball_gif import validate as validate_gif
+                manifest_path = inside(root, block.get('gif_manifest', ''))
+                errors.extend(f'GIF: {error}' for error in validate_gif(manifest_path, root, job.get('source')))
+                manifest = read_json(manifest_path)
+                output = inside(root, block['src'])
+                if inside(root, manifest.get('output', '')) != output or sha256(output) != manifest.get('output_sha256'):
+                    errors.append('GIF asset and manifest mismatch')
+                claim = str(block.get('claim', '')).strip()
+                if not claim or claim in collage_claims:
+                    errors.append('GIF and collage need distinct evidence claims')
+                collage_claims.add(claim)
+                review = visual_plan.get('gif_review', {})
+                for key in ('continuous_action_checked', 'source_context_checked', 'mobile_375_checked',
+                            'playback_checked', 'silent_understandable_checked'):
+                    if review.get(key) is not True:
+                        errors.append(f'actual GIF visual review required: {key}')
+                if review.get('output_sha256') != sha256(output):
+                    errors.append('GIF visual review hash missing or stale')
             elif visual in ('detail-video-frame', 'annotated-video-frame'):
                 if not block.get('transform_note'):
                     errors.append('detail/annotation transformation note required')
@@ -305,9 +364,91 @@ def content_checks(job: dict, root: Path) -> list[str]:
     return errors
 
 
+def check_title_art(manifest: dict, root: Path) -> list[str]:
+    """Bind provided title artwork; metadata is not proof of generation or visual QA."""
+    art = manifest.get('imagegen_title_art')
+    if not art:
+        return ['provided ImageGen title artwork record missing'] if manifest.get('title_rendering') == 'provided-imagegen-art' else []
+    errors = []
+    try:
+        path = inside(root, art.get('path', ''))
+        if manifest.get('title_rendering') != 'provided-imagegen-art' or sha256(path) != art.get('sha256'):
+            errors.append('title artwork mode/hash mismatch')
+        if art.get('mode') != 'built-in' or not str(art.get('prompt', '')).strip() or art.get('exact_text') != manifest.get('title'):
+            errors.append('title artwork prompt/text/provenance record incomplete')
+        rect = art.get('output_rect', [])
+        export = manifest.get('export', {})
+        if (art.get('placement') != 'top outside source frames' or len(rect) != 4
+                or not 0 <= rect[0] < rect[2] <= export.get('width', 0)
+                or not 0 <= rect[1] < rect[3] <= export.get('height', 0)):
+            errors.append('title artwork placement record invalid')
+        from PIL import Image
+        with Image.open(path) as image:
+            image.load()
+            if getattr(image, 'n_frames', 1) != 1 or max(image.size) > 4096 or path.stat().st_size > 3 * 1024 * 1024:
+                errors.append('title artwork must be a static raster within local budget')
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        errors.append(f'title artwork error: {exc}')
+    return errors
+
+
+class _Figures(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.figures = []
+        self.current = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'figure':
+            self.current = {'attrs': dict(attrs), 'images': []}
+            self.figures.append(self.current)
+        elif tag == 'img' and self.current is not None:
+            self.current['images'].append(dict(attrs).get('src', ''))
+
+    def handle_endtag(self, tag):
+        if tag == 'figure':
+            self.current = None
+
+
+def check_embedded_visuals(job: dict, root: Path) -> list[str]:
+    """Require the rendered figure to contain the actual GIF, not a still preview."""
+    errors = []
+    try:
+        parser = _Figures()
+        parser.feed(inside(root, job['output']).read_text(encoding='utf-8'))
+        blocks = [b for b in job.get('blocks', []) if b.get('type') == 'figure']
+        if len(parser.figures) != len(blocks):
+            return ['HTML figure count differs from job']
+        for block, figure in zip(blocks, parser.figures):
+            attrs = figure['attrs']
+            if attrs.get('data-visual') != block.get('visual'):
+                errors.append('HTML visual type differs from job')
+            is_gif = block.get('visual') == 'source-video-gif'
+            field = 'gif_manifest' if is_gif else 'collage_manifest'
+            if attrs.get('data-' + field.replace('_', '-')) != block.get(field):
+                errors.append('HTML visual manifest differs from job')
+            if not is_gif and attrs.get('data-frame-count') != str(block.get('frame_count')):
+                errors.append('HTML collage frame count differs from job')
+            images = figure['images']
+            if len(images) != 1 or ',' not in images[0]:
+                errors.append('HTML figure must embed exactly one complete image')
+                continue
+            header, encoded = images[0].split(',', 1)
+            if (is_gif and header != 'data:image/gif;base64') or not header.startswith('data:image/') or not header.endswith(';base64'):
+                errors.append('HTML image encoding/type mismatch')
+                continue
+            if hashlib.sha256(base64.b64decode(encoded, validate=True)).hexdigest() != sha256(inside(root, block['src'])):
+                errors.append('HTML embedded visual bytes differ from original asset')
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        errors.append(f'HTML visual verification error: {exc}')
+    return errors
+
+
 def final_checks(job: dict, root: Path) -> list[str]:
     errors = []
     build = job.get('build', {})
+    if job.get('visual_policy') in GIF_POLICIES:
+        errors.extend(check_embedded_visuals(job, root))
     try:
         if build.get('input_fingerprint') != fingerprint(job, root):
             errors.append('inputs changed after render; render + layout/visual check again')
