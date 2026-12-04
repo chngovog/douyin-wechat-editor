@@ -45,7 +45,8 @@ def cmd_init(args: argparse.Namespace) -> None:
         raise ArticleError(f"未知账号: {args.account}")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{1,119}", args.slug):
         raise ArticleError("slug必须为2-120位字母数字/下划线/连字符，不能包含路径")
-    visual_policy = visual_policy_for_account(args.account, getattr(args, 'visual_policy', None))
+    scheduled_slot = getattr(args, 'scheduled_slot', None)
+    visual_policy = visual_policy_for_account(args.account, getattr(args, 'visual_policy', None), scheduled_slot)
     target = Path(args.project_root).resolve() / args.slug
     if target.exists():
         raise ArticleError(f"任务目录已存在: {target}")
@@ -64,7 +65,7 @@ def cmd_init(args: argparse.Namespace) -> None:
         "source": {"type": "video", "path": "", "creator": "", "claim": "", "video_id": "", "page_url": "", "published_at": "", "event_date": "", "checked_at": "", "rights_status": "research-only; permission unconfirmed"},
         "identity": {},
         "research": {"mode": "supplied", "tabs": [], "candidates": [], "mute_checked": False, "freshness_checked_at": "", "selected_reason": ""},
-        "workflow": {"stage": "initialized", "next_action": "Bind the source video and verify evidence", "timings": []},
+        "workflow": {"stage": "initialized", "next_action": "Bind the source video and verify evidence", "timings": [], "tab_cleanup": []},
         "build": {},
         "title": args.title,
         "graphic_title": args.graphic_title or "",
@@ -136,6 +137,8 @@ def cmd_init(args: argparse.Namespace) -> None:
             "review": {}
         }
     }
+    if scheduled_slot is not None:
+        job['scheduled_slot'] = scheduled_slot[:2]
     job['visual_plan']['title_art_policy'] = TITLE_ART_POLICY
     if visual_policy in GIF_POLICIES:
         job['gif_manifests'] = []
@@ -491,7 +494,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser=argparse.ArgumentParser(description="微信公众号文章统一生成器"); sub=parser.add_subparsers(dest="command",required=True)
     p=sub.add_parser("init"); p.add_argument("--project-root",required=True); p.add_argument("--slug",required=True); p.add_argument("--account",required=True); p.add_argument("--title",default=""); p.add_argument("--graphic-title",default=""); p.set_defaults(func=cmd_init)
     p.add_argument('--visual-policy', choices=VISUAL_POLICIES, default=None,
-                   help='Default: digital/entertainment use one GIF plus one collage; other accounts keep static defaults')
+                   help='Digital, entertainment and a Dream article assigned to 09:00 default to one source GIF and one collage')
+    p.add_argument('--scheduled-slot', metavar='HH[:00]',
+                   help='Original planned slot (09, 14 or 21, Beijing time), including for delayed work')
     for name,func in (("render",cmd_render),("count",cmd_count),("check-layout",cmd_check_layout),("preview",cmd_preview),("validate",cmd_validate),("status",cmd_status)):
         p=sub.add_parser(name); p.add_argument("job"); p.set_defaults(func=func)
     return parser

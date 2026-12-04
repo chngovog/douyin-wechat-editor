@@ -6,7 +6,7 @@
 
 ```sh
 python SCRIPT_DIR/source_tools.py doctor
-python SCRIPT_DIR/article_pipeline.py init --project-root JOB_ROOT --slug YYYYMMDD-account-topic --account dream
+python SCRIPT_DIR/article_pipeline.py init --project-root JOB_ROOT --slug YYYYMMDD-account-topic --account dream --scheduled-slot 09
 # 新数码/娱乐默认GIF；篮球选择动图时显式传策略
 python SCRIPT_DIR/article_pipeline.py init --project-root JOB_ROOT --slug YYYYMMDD-digital-topic --account digital
 python SCRIPT_DIR/article_pipeline.py init --project-root JOB_ROOT --slug YYYYMMDD-basketball-topic --account basketball --visual-policy basketball-gif-and-collage-2026-11-15
@@ -39,22 +39,22 @@ init生成schema_version=8和空审稿字段，publish_decision默认hold。新�
 }
 ```
 
-上例为新数码/娱乐。三种受支持视觉策略：
+上例适用于新数码、娱乐及原计划09点的梦幻稿。定时任务用 `--scheduled-slot 09`、`14` 或 `21` 传入原计划时段，也接受 `09:00` 等写法。清单的 `scheduled_slot` 保存两位小时。续做沿用原轮归属。
 
 | visual_policy | 账号与用途 |
 | --- | --- |
-| source-gif-and-collage-2026-11-16 | 新digital/entertainment默认；亦支持basketball，一GIF加一静图 |
+| source-gif-and-collage-2026-11-16 | digital、entertainment及原计划09点的dream默认。一段原片GIF加一张静态拼图，basketball也可用 |
 | basketball-gif-and-collage-2026-11-15 | 仅basketball，保留兼容 |
-| two-annotated-collages-2026-10-11 | 双静图；dream与未显式选GIF的basketball默认，旧数码/娱乐静态任务继续兼容 |
+| two-annotated-collages-2026-10-11 | 两张静态拼图。dream的14/21点、未归属时段的梦幻稿及未选GIF的basketball默认，兼容既有静态稿 |
 
-用户另定静态新任务可显式传静态策略；不要因GIF制作困难静默退回。`visual_plan.collage_frame_policy`为compact-2-4-2026-10-12；新init另带 `visual_plan.title_art_policy=imagegen-title-art-2026-10-22`，要求每张静态拼图实际使用已生成的ImageGen标题图；qa.require_mobile_preview=false、require_mobile_layout_check=true。新策略的旧preview命令会自动走无截图check-layout，不创建PNG。历史没有新policy仍按原门槛；不批量迁移、删除或覆盖在制任务。
+手动制作当天梦幻动图稿先核对09点在制和完成记录，明确归属时传原时段。需要动图的稿件先换区间或候选，仍缺时在所属轮记录缺项。`visual_plan.collage_frame_policy`为compact-2-4-2026-10-12；新init另带 `visual_plan.title_art_policy=imagegen-title-art-2026-10-22`，要求每张静态拼图实际使用已生成的ImageGen标题图；qa.require_mobile_preview=false、require_mobile_layout_check=true。新策略的旧preview命令会自动走无截图check-layout，不创建PNG。历史没有新policy仍按原门槛；不批量迁移、删除或覆盖在制任务。
 
 | 字段 | 内容 |
 | --- | --- |
 | account/slug/identity | 唯一账号、任务名、绑定视频SHA256；identity由bind写入 |
 | source | path/sha256/duration_seconds、creator、claim、page_url、published_at、event_date、checked_at、rights_status |
-| research | mode=autonomous或supplied；自主模式记录4个不同tab的id/purpose（续做复用本任务标签）、mute_checked、≥3候选、freshness_checked_at、selected_reason |
-| workflow | 当前stage、next_action、timings；用于续做，不代表发表状态 |
+| research | mode=autonomous或supplied；自主模式在 `tabs[]` 按实际用途记 `id/purpose/url`。同一标签可复用同一ID。另记 `mute_checked`、至少3个实际候选、`freshness_checked_at` 和 `selected_reason` |
+| workflow | 记录 stage、next_action 和 timings，供原任务续做。新任务的 `tab_cleanup[]` 按标签记 `id/ownership/result/reason`，根据实际复查填写关闭、保留或未确认 |
 | title/graphic_title/title_strategy | 两条最终疑问标题；候选、评分、证据、判断等按editorial.md |
 | originality/digital_decision | 事实、增量、比较、机制、读者决策和账号附加门槛 |
 | blocks | 结构化正文和图片，见下例 |
@@ -106,7 +106,7 @@ init生成schema_version=8和空审稿字段，publish_decision默认hold。新�
 
 ## GIF命令、清单与审看
 
-编码器名称保留篮球兼容，数码/娱乐共用；先完成来源登记和bind，以下标识与区间必须来自本篇实际来源：
+篮球、数码、娱乐及09点梦幻共用同一个编码器。先完成本篇来源登记和 bind，再传入实际标识与区间。
 
 ```sh
 python SCRIPT_DIR/basketball_gif.py create --root JOB_DIR --video source/video.mp4 --video-id ACTUAL_VIDEO_ID --source-url ACTUAL_PAGE_URL --start START_SECONDS --end END_SECONDS --output assets/action.gif --manifest assets/action.gif.json

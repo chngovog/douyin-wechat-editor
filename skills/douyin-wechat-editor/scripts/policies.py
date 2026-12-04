@@ -16,15 +16,20 @@ DELIVERY_POLICY = 'article-and-two-covers-2026-10-12'
 EDITORIAL_POLICY = 'substantive-value-and-voice-2026-10-12'
 
 
-def visual_policy_for_account(account, requested=None):
+def visual_policy_for_account(account, requested=None, scheduled_slot=None):
+    if scheduled_slot not in (None, '09', '09:00', '14', '14:00', '21', '21:00'):
+        raise ValueError('scheduled slot must be 09:00, 14:00 or 21:00')
+    dream_morning = account == 'dream' and scheduled_slot in ('09', '09:00')
     policy = requested if requested is not None else (
-        SOURCE_GIF_POLICY if account in {'digital', 'entertainment'} else VISUAL_POLICY)
+        SOURCE_GIF_POLICY if dream_morning or account in {'digital', 'entertainment'} else VISUAL_POLICY)
     if policy not in VISUAL_POLICIES:
         raise ValueError(f'unsupported visual policy: {policy}')
     if policy == BASKETBALL_GIF_POLICY and account != 'basketball':
         raise ValueError('legacy basketball GIF policy is limited to basketball')
-    if policy == SOURCE_GIF_POLICY and account not in {'basketball', 'digital', 'entertainment'}:
-        raise ValueError('source GIF policy is limited to basketball, digital and entertainment')
+    if policy == SOURCE_GIF_POLICY and not dream_morning and account not in {'basketball', 'digital', 'entertainment'}:
+        raise ValueError('source GIF policy is limited to morning Dream, basketball, digital and entertainment')
+    if dream_morning and policy != SOURCE_GIF_POLICY:
+        raise ValueError('a Dream article assigned to 09:00 requires a source GIF and a collage')
     return policy
 
 

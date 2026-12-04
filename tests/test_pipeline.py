@@ -243,11 +243,38 @@ class PipelineTests(unittest.TestCase):
         self.fill(); self.job['blocks'][1]['source_timestamp'] = '00:33'
         self.assertTrue(any('timestamp mismatch' in e for e in content_checks(self.job, self.root)))
 
-    def test_autonomous_needs_new_tabs_and_mute(self):
+    def test_autonomous_needs_recorded_tabs_and_mute(self):
         self.fill(); self.job['research']['mode'] = 'autonomous'
         errors = content_checks(self.job, self.root)
-        self.assertTrue(any('four distinct' in e for e in errors))
+        self.assertTrue(any('tab ID' in e for e in errors))
         self.assertTrue(any('mute not verified' in e for e in errors))
+
+    def test_autonomous_can_reuse_a_tab_and_accept_legacy_records(self):
+        self.fill()
+        research = self.job['research']
+        research.update(mode='autonomous', candidates=[{}, {}, {}], selected_reason='synthetic choice',
+                        freshness_checked_at='fixture timestamp', mute_checked=True)
+        for visits in (
+            [{'id': '1', 'purpose': 'video', 'url': 'https://example.com/video'}],
+            [{'id': '1', 'purpose': 'search'}, {'id': '1', 'purpose': 'video'}],
+            [{'id': i} for i in range(4)],
+        ):
+            with self.subTest(visits=visits):
+                research['tabs'] = visits
+                self.assertEqual(content_checks(self.job, self.root), [])
+        for visits in ([{}], [{'id': None}], [{'id': '  '}], [None], 'tab'):
+            with self.subTest(invalid=visits):
+                research['tabs'] = visits
+                self.assertTrue(any('tab ID' in e for e in content_checks(self.job, self.root)))
+
+    def test_tab_cleanup_can_be_updated_after_render(self):
+        self.rendered()
+        self.assertEqual(self.job['workflow']['tab_cleanup'], [])
+        self.job['workflow']['tab_cleanup'] = [
+            {'id': '1', 'ownership': 'created', 'result': 'closed'},
+            {'id': '2', 'ownership': 'preexisting', 'result': 'kept', 'reason': 'user page'},
+        ]
+        self.assertEqual(fingerprint(self.job, self.root), self.job['build']['input_fingerprint'])
 
 
 if __name__ == '__main__':

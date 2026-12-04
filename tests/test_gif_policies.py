@@ -23,6 +23,27 @@ from policies import (BASKETBALL_GIF_POLICY, SOURCE_GIF_POLICY, TITLE_ART_POLICY
 
 
 class GifPolicyRoutingTests(unittest.TestCase):
+    def test_dream_slot_defaults_and_rejected_overrides(self):
+        with tempfile.TemporaryDirectory(prefix='dream-slots-') as temp:
+            for slot in ('09', '09:00', '14', '14:00', '21', '21:00'):
+                with self.subTest(slot=slot):
+                    slug = 'dream-' + slot.replace(':', '-')
+                    command = ['init', '--project-root', temp, '--slug', slug, '--account', 'dream',
+                               '--scheduled-slot', slot]
+                    expected = SOURCE_GIF_POLICY if slot.startswith('09') else VISUAL_POLICY
+                    disallowed = VISUAL_POLICY if expected == SOURCE_GIF_POLICY else SOURCE_GIF_POLICY
+                    rejected = legacy.pipeline.build_parser().parse_args(command + ['--visual-policy', disallowed])
+                    with self.assertRaises(ValueError):
+                        rejected.func(rejected)
+                    self.assertFalse((Path(temp) / slug).exists())
+                    args = legacy.pipeline.build_parser().parse_args(command)
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        args.func(args)
+                    job = legacy.read_json(Path(temp) / slug / 'article-job.json')
+                    self.assertEqual(job['scheduled_slot'], slot[:2])
+                    self.assertEqual(job['visual_policy'], expected)
+                    self.assertEqual('gif_manifests' in job, expected == SOURCE_GIF_POLICY)
+
     def test_real_cli_defaults_keep_account_routing_and_title_art_gate(self):
         with tempfile.TemporaryDirectory(prefix='portable-policy-') as temp:
             for account in ('dream', 'basketball', 'digital', 'entertainment'):
@@ -132,6 +153,21 @@ class GifIntegrityTests(unittest.TestCase):
                     self.assertEqual(self.errors(job), [])
                 else:
                     self.assertTrue(any('limited to' in error for error in self.errors(job)))
+
+    def test_dream_gif_requires_original_morning_slot_on_readback(self):
+        self.job['account'] = self.job['identity']['account'] = 'dream'
+        self.job['scheduled_slot'] = '09'
+        self.assertEqual(self.errors(), [])
+        self.render()
+        self.assertEqual(legacy.final_checks(self.job, self.root), [])
+        self.assertEqual(check_embedded_visuals(self.job, self.root), [])
+        self.job['scheduled_slot'] = '14:00'
+        self.assertTrue(any('limited to' in error for error in self.errors()))
+        self.job['scheduled_slot'] = '09'
+        self.job['visual_policy'] = VISUAL_POLICY
+        self.assertTrue(any('requires a source GIF' in error for error in self.errors()))
+        del self.job['visual_policy']
+        self.assertTrue(any('missing its visual policy' in error for error in self.errors()))
 
     def test_digital_keeps_its_decision_and_official_source_gates(self):
         self.job['account'] = self.job['identity']['account'] = 'digital'

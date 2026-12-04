@@ -180,8 +180,11 @@ def content_checks(job: dict, root: Path) -> list[str]:
     research = job.get('research', {})
     if research.get('mode') == 'autonomous':
         tabs = research.get('tabs', [])
-        if len(tabs) != 4 or len({str(t.get('id')) for t in tabs}) != 4:
-            errors.append('autonomous workflow needs four distinct new research tabs')
+        if not isinstance(tabs, list) or not tabs or any(
+            not isinstance(tab, dict) or type(tab.get('id')) not in (str, int)
+            or not str(tab['id']).strip() for tab in tabs
+        ):
+            errors.append('autonomous research needs a valid browser tab ID for each recorded visit')
         if len(research.get('candidates', [])) < 3:
             errors.append('autonomous candidate shortlist missing')
         if not research.get('freshness_checked_at') or not research.get('selected_reason'):
@@ -211,9 +214,11 @@ def content_checks(job: dict, root: Path) -> list[str]:
     figures = [b for b in blocks if b.get('type') == 'figure']
     visual_plan = job.get('visual_plan', {})
     policy = job.get('visual_policy')
+    if job.get('scheduled_slot') is not None and not policy:
+        errors.append('scheduled article is missing its visual policy')
     if policy:
         try:
-            visual_policy_for_account(job.get('account'), policy)
+            visual_policy_for_account(job.get('account'), policy, job.get('scheduled_slot'))
         except ValueError as exc:
             errors.append(str(exc))
     mixed = policy in GIF_POLICIES
