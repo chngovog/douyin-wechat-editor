@@ -24,7 +24,7 @@
 
 ## 安装与使用
 
-从 [GitHub Releases](https://github.com/chngovog/douyin-wechat-editor/releases) 下载版本号对应的技能 ZIP。解压后，把含 `SKILL.md` 的 `douyin-wechat-editor` 文件夹放进自己的 Codex 技能目录，通常为用户目录下的 `.codex/skills`。也可让 Codex 从此仓库安装 `skills/douyin-wechat-editor`。
+下载 [v1.3.0 技能 ZIP](https://raw.githubusercontent.com/chngovog/douyin-wechat-editor/main/dist/douyin-wechat-editor-1.3.0.zip)，或在 [GitHub Releases](https://github.com/chngovog/douyin-wechat-editor/releases) 查看版本说明。解压后，把含 `SKILL.md` 的 `douyin-wechat-editor` 文件夹放进自己的 Codex 技能目录，通常为用户目录下的 `.codex/skills`。也可让 Codex 从此仓库安装 `skills/douyin-wechat-editor`。
 
 当前为公开仓库，可直接获取技能目录。使用者配置自己的浏览器和工具权限。安装入口：[SKILL.md](skills/douyin-wechat-editor/SKILL.md)。
 
